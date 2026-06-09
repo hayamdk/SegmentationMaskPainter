@@ -215,7 +215,7 @@ def load_model(inf_short, inf_long):
         return None, None
 
 
-def apply_segmentation(image_path, processor, model, output_dir, TARGET_COLORS, save_format, mask_mode):
+def apply_segmentation(image_path, processor, model, output_dir, TARGET_COLORS, save_format, mask_mode, base_mask_path):
     try:
         filename = os.path.basename(image_path)
         name, _ = os.path.splitext(filename)
@@ -298,19 +298,24 @@ def apply_segmentation(image_path, processor, model, output_dir, TARGET_COLORS, 
 
         # === 画像生成と保存 ===
         if mask_mode:
-            final_np = np.full((H, W, 4), 255, dtype=np.uint8)
-            final_np[found_mask] = (0, 0, 0, 255)
+            if base_mask_path:
+                base_mask = np.array(Image.open(base_mask_path).convert("1"), dtype=np.bool)
+                final_np = (found_mask == False) * base_mask
+            else:
+                final_np = np.full((H, W, 4), 255, dtype=np.uint8)
+                final_np[found_mask] = (0, 0, 0, 255)
         else:
             final_np = np.array(original_image, dtype=np.uint8)
             final_np[found_mask] = mask_arr[found_mask]
 
         exif_data = original_image.getexif()
-        merged_image = Image.fromarray(final_np, "RGBA")
+        merged_image = Image.fromarray(final_np)
 
         if save_format == "jpg":
             merged_image = merged_image.convert("RGB")
             merged_image.save(save_path, quality=95, exif=exif_data)
         else:
+            merged_image = merged_image.convert("RGBA")
             merged_image.save(save_path, exif=exif_data)
 
         print(f"完了: {filename}")
@@ -326,7 +331,7 @@ def apply_segmentation(image_path, processor, model, output_dir, TARGET_COLORS, 
 # =========================================================
 #  全画像処理
 # =========================================================
-def start_processing(input_folder, output_folder, target_colors, inf_short, inf_long, stop_event, save_format, mask_mode):
+def start_processing(input_folder, output_folder, target_colors, inf_short, inf_long, stop_event, save_format, mask_mode, base_mask_path):
     if not os.path.exists(input_folder):
         print("入力フォルダが存在しません")
         return
@@ -358,7 +363,7 @@ def start_processing(input_folder, output_folder, target_colors, inf_short, inf_
             print("\n>>> ユーザー操作により処理を中断しました <<<\n")
             break
 
-        apply_segmentation(f, processor, model, output_folder, target_colors, save_format, mask_mode)
+        apply_segmentation(f, processor, model, output_folder, target_colors, save_format, mask_mode, base_mask_path)
 
         elapsed = time.time() - start
         if i + 1 > 0:
@@ -376,7 +381,7 @@ def start_processing(input_folder, output_folder, target_colors, inf_short, inf_
 class SegGUI:
     def __init__(self, root):
         self.root = root
-        root.title("SegmentationMaskPainter v0.6")
+        root.title("SegmentationMaskPainter(mod) v0.6")
         
         self.stop_event = threading.Event()
 
@@ -413,6 +418,16 @@ class SegGUI:
         ttk.Entry(frm_res, textvariable=self.long_var, width=10).grid(row=1, column=1)
 
         # ==============================
+        # base mask
+        # ==============================
+        self.base_mask_var = tk.StringVar()
+        frm_bm = tk.LabelFrame(root, text="Base Mask ※白黒のマスク画像として生成の場合のみ有効")
+        frm_bm.pack(fill="x", padx=10, pady=5)
+        ttk.Label(frm_bm, text="Base Mask Path ").grid(row=0, column=0, sticky="w")
+        ttk.Entry(frm_bm, textvariable=self.base_mask_var, width=66).grid(row=0, column=1)
+        ttk.Button(frm_bm, text="参照", command=self.sel_base_mask).grid(row=0, column=2)
+
+        # ==============================
         # マスク設定 入力欄
         # ==============================
         frm_tbl = ttk.LabelFrame(root, text="マスク設定 (R,G,B,Aは0~255の値を設定してください)")
@@ -424,7 +439,7 @@ class SegGUI:
         btn_class_list = ttk.Button(frm_btn, text="対象物一覧", command=self.open_class_list)
         btn_class_list.pack(side="left")
 
-        canvas = tk.Canvas(frm_tbl, height=300, highlightthickness=0)
+        canvas = tk.Canvas(frm_tbl, height=250, highlightthickness=0)
         scrollbar = ttk.Scrollbar(frm_tbl, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
 
@@ -553,6 +568,11 @@ class SegGUI:
         if d:
             self.out_var.set(d)
 
+    def sel_base_mask(self):
+        f = filedialog.askopenfilename()
+        if f:
+            self.base_mask_var.set(f)
+
     # ---------------------------------------------------------
     def open_class_list(self):
         win = tk.Toplevel(self.root)
@@ -660,6 +680,7 @@ class SegGUI:
             "format": self.format_var.get(),
             "mask_mode": self.mask_mode_var.get(),
             "table": table_save_data,
+            "base_mask": self.base_mask_var.get(),
         }
         save_settings(data)
 
@@ -681,6 +702,7 @@ class SegGUI:
             self.format_var.set(data.get("format", "png"))
             self.mask_mode_var.set(data.get("mask_mode", False))
             table_data = data.get("table", [])
+            self.base_mask_var.set(data.get("base_mask", ""))
 
         # テーブルデータの流し込み
         for r, row_vals in enumerate(table_data):
@@ -720,6 +742,10 @@ class SegGUI:
             messagebox.showerror("エラー", "入出力フォルダを指定してください")
             return
 
+        if self.base_mask_var.get() and not os.path.isfile(self.base_mask_var.get()):
+            messagebox.showerror("エラー", "Base Maskが存在しません")
+            return
+
         try:
             short_val = self.short_var.get()
             long_val = self.long_var.get()
@@ -750,6 +776,7 @@ class SegGUI:
                 self.stop_event,
                 self.format_var.get(),
                 self.mask_mode_var.get(),
+                self.base_mask_var.get(),
             ),
             daemon=True,
         ).start()
