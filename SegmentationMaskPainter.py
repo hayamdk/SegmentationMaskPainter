@@ -220,7 +220,11 @@ def apply_segmentation(image_path, processor, model, output_dir, TARGET_COLORS, 
         filename = os.path.basename(image_path)
         name, _ = os.path.splitext(filename)
         ext = ".png" if save_format == "png" else ".jpg"
-        save_path = os.path.join(output_dir, name + ext)
+        if mask_mode:
+            #colmap方式
+            save_path = os.path.join(output_dir, filename + ext)
+        else:
+            save_path = os.path.join(output_dir, name + ext)
 
         if os.path.exists(save_path):
             print(f"既にファイルが存在したのでスキップ: {filename}")
