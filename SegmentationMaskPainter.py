@@ -215,9 +215,9 @@ def load_model(inf_short, inf_long):
         return None, None
 
 
-def apply_segmentation(image_path, processor, model, output_dir, TARGET_COLORS, save_format, mask_mode, base_mask_path):
+def apply_segmentation(image_root_dir, filename, processor, model, output_dir, TARGET_COLORS, save_format, mask_mode, base_mask_path):
     try:
-        filename = os.path.basename(image_path)
+        image_path = os.path.join(image_root_dir, filename)
         name, _ = os.path.splitext(filename)
         ext = ".png" if save_format == "png" else ".jpg"
         if mask_mode:
@@ -225,6 +225,8 @@ def apply_segmentation(image_path, processor, model, output_dir, TARGET_COLORS, 
             save_path = os.path.join(output_dir, filename + ext)
         else:
             save_path = os.path.join(output_dir, name + ext)
+
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
 
         if os.path.exists(save_path):
             print(f"既にファイルが存在したのでスキップ: {filename}")
@@ -344,7 +346,9 @@ def start_processing(input_folder, output_folder, target_colors, inf_short, inf_
 
     files = []
     for ext in ["*.png", "*.jpg", "*.jpeg", "*.bmp"]:
-        files.extend(glob.glob(os.path.join(input_folder, ext)))
+        files.extend(glob.glob(os.path.join(ext), root_dir=input_folder))
+        files.extend(glob.glob(os.path.join("*", ext), root_dir=input_folder))
+    print("-------", files)
 
     if not files:
         print("画像が見つかりません")
@@ -367,7 +371,7 @@ def start_processing(input_folder, output_folder, target_colors, inf_short, inf_
             print("\n>>> ユーザー操作により処理を中断しました <<<\n")
             break
 
-        apply_segmentation(f, processor, model, output_folder, target_colors, save_format, mask_mode, base_mask_path)
+        apply_segmentation(input_folder, f, processor, model, output_folder, target_colors, save_format, mask_mode, base_mask_path)
 
         elapsed = time.time() - start
         if i + 1 > 0:
