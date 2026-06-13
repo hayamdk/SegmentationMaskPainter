@@ -351,7 +351,6 @@ def start_processing(input_folder, output_folder, target_colors, inf_short, inf_
     for ext in ["*.png", "*.jpg", "*.jpeg", "*.bmp"]:
         files.extend(glob.glob(os.path.join(ext), root_dir=input_folder))
         files.extend(glob.glob(os.path.join("*", ext), root_dir=input_folder))
-    print("-------", files)
 
     if not files:
         print("画像が見つかりません")
